@@ -79,13 +79,14 @@ const state = {
 
 function showToast() {}
 
-// ---------- Web Audio Romantic Winter Soundtrack & SFX ----------
+// ---------- Web Audio Romantic Solo Violin Soundtrack & Click SFX ----------
 const audio = {
   ctx: null,
   master: null,
   reverbSend: null,
   timer: null,
   step: 0,
+  lastViolinFreq: null,
   ensure() {
     if (!this.ctx) {
       const AC = window.AudioContext || window.webkitAudioContext;
@@ -94,23 +95,23 @@ const audio = {
       this.master.gain.value = 0.92;
       this.master.connect(this.ctx.destination);
 
-      // Subtle warm ambient hall tail (filtered stereo-like ping-pong delay)
+      // Lush concert-hall ambient tail for strings
       const d1 = this.ctx.createDelay(1.0);
       const d2 = this.ctx.createDelay(1.0);
-      d1.delayTime.value = 0.34;
-      d2.delayTime.value = 0.51;
+      d1.delayTime.value = 0.29;
+      d2.delayTime.value = 0.43;
       const lp = this.ctx.createBiquadFilter();
       lp.type = 'lowpass';
-      lp.frequency.value = 1750;
+      lp.frequency.value = 2100;
       const fb1 = this.ctx.createGain();
       const fb2 = this.ctx.createGain();
-      fb1.gain.value = 0.32;
-      fb2.gain.value = 0.28;
+      fb1.gain.value = 0.36;
+      fb2.gain.value = 0.32;
       const wet = this.ctx.createGain();
-      wet.gain.value = 0.34;
+      wet.gain.value = 0.4;
 
       this.reverbSend = this.ctx.createGain();
-      this.reverbSend.gain.value = 0.55;
+      this.reverbSend.gain.value = 0.62;
       this.reverbSend.connect(lp);
       lp.connect(d1);
       lp.connect(d2);
@@ -122,77 +123,169 @@ const audio = {
     }
     if (this.ctx.state === 'suspended') this.ctx.resume();
   },
-  note(freq, dur = 0.55, vol = 0.08, type = 'sine', delay = 0) {
+  // Expressive bowed solo violin with wooden body formants, legato glide & delayed vibrato
+  violin(freq, dur = 0.9, vol = 0.095, glideFrom = null) {
     if (!freq) return;
     this.ensure();
-    const now = this.ctx.currentTime + delay;
-    const osc = this.ctx.createOscillator();
-    const osc2 = this.ctx.createOscillator();
-    const filter = this.ctx.createBiquadFilter();
-    const gain = this.ctx.createGain();
-    osc.type = type;
-    osc.frequency.setValueAtTime(freq, now);
-    osc2.type = 'triangle';
-    osc2.frequency.setValueAtTime(freq * 2, now);
-    osc2.detune.setValueAtTime(4, now);
-    filter.type = 'lowpass';
-    filter.frequency.setValueAtTime(Math.min(3400, freq * 5.5), now);
-    filter.frequency.exponentialRampToValueAtTime(Math.max(700, freq * 2.1), now + dur);
-    gain.gain.setValueAtTime(0.0001, now);
-    gain.gain.exponentialRampToValueAtTime(vol, now + 0.025);
-    gain.gain.exponentialRampToValueAtTime(0.0001, now + dur);
-    const g2 = this.ctx.createGain();
-    g2.gain.value = 0.14;
-    osc.connect(filter);
-    osc2.connect(g2);
-    g2.connect(filter);
-    filter.connect(gain);
-    gain.connect(this.master);
-    gain.connect(this.reverbSend);
-    osc.start(now); osc2.start(now);
-    osc.stop(now + dur + 0.05); osc2.stop(now + dur + 0.05);
+    const now = this.ctx.currentTime;
+    const atk = Math.min(0.14, dur * 0.24);
+    const rel = Math.min(0.28, dur * 0.32);
+
+    const oscA = this.ctx.createOscillator();
+    const oscB = this.ctx.createOscillator();
+    const oscSub = this.ctx.createOscillator();
+    oscA.type = 'sawtooth';
+    oscB.type = 'sawtooth';
+    oscSub.type = 'triangle';
+
+    const startFreq = (glideFrom && Math.abs(Math.log2(freq / glideFrom)) < 0.65)
+      ? glideFrom : freq;
+    const glideTime = startFreq !== freq ? Math.min(0.08, dur * 0.14) : 0.001;
+
+    [oscA, oscB, oscSub].forEach((o) => {
+      o.frequency.setValueAtTime(startFreq, now);
+      if (startFreq !== freq) o.frequency.exponentialRampToValueAtTime(freq, now + glideTime);
+    });
+    oscA.detune.setValueAtTime(-3.5, now);
+    oscB.detune.setValueAtTime(3.5, now);
+
+    // Delayed romantic vibrato (blooms naturally after the bow settles)
+    const vibOsc = this.ctx.createOscillator();
+    const vibGain = this.ctx.createGain();
+    vibOsc.type = 'sine';
+    vibOsc.frequency.setValueAtTime(5.2, now);
+    const vibDepth = freq * 0.0085;
+    vibGain.gain.setValueAtTime(0.0001, now);
+    vibGain.gain.setValueAtTime(0.0001, now + Math.min(0.16, dur * 0.25));
+    vibGain.gain.linearRampToValueAtTime(vibDepth, now + Math.min(0.48, dur * 0.65));
+    vibGain.gain.linearRampToValueAtTime(vibDepth * 0.55, now + dur);
+    vibOsc.connect(vibGain);
+    vibGain.connect(oscA.frequency);
+    vibGain.connect(oscB.frequency);
+    vibGain.connect(oscSub.frequency);
+
+    const mixA = this.ctx.createGain(); mixA.gain.value = 0.42;
+    const mixB = this.ctx.createGain(); mixB.gain.value = 0.42;
+    const mixSub = this.ctx.createGain(); mixSub.gain.value = 0.38;
+
+    // Violin wooden-body formant EQ + dynamic bow lowpass
+    const hp = this.ctx.createBiquadFilter();
+    hp.type = 'highpass';
+    hp.frequency.value = 190;
+
+    const bodyRes = this.ctx.createBiquadFilter();
+    bodyRes.type = 'peaking';
+    bodyRes.frequency.value = 460;
+    bodyRes.Q.value = 1.7;
+    bodyRes.gain.value = 5.5;
+
+    const bridgeRes = this.ctx.createBiquadFilter();
+    bridgeRes.type = 'peaking';
+    bridgeRes.frequency.value = 2300;
+    bridgeRes.Q.value = 2.4;
+    bridgeRes.gain.value = 3.5;
+
+    const bowLP = this.ctx.createBiquadFilter();
+    bowLP.type = 'lowpass';
+    bowLP.Q.value = 0.7;
+    bowLP.frequency.setValueAtTime(1450, now);
+    bowLP.frequency.linearRampToValueAtTime(Math.min(3100, freq * 4.4), now + atk + dur * 0.35);
+    bowLP.frequency.linearRampToValueAtTime(1350, now + dur + rel);
+
+    const env = this.ctx.createGain();
+    env.gain.setValueAtTime(0.0001, now);
+    env.gain.linearRampToValueAtTime(vol * 0.85, now + atk);
+    env.gain.linearRampToValueAtTime(vol, now + Math.min(dur * 0.62, atk + 0.38));
+    env.gain.setValueAtTime(vol * 0.9, now + dur * 0.85);
+    env.gain.exponentialRampToValueAtTime(0.0001, now + dur + rel);
+
+    oscA.connect(mixA); mixA.connect(hp);
+    oscB.connect(mixB); mixB.connect(hp);
+    oscSub.connect(mixSub); mixSub.connect(hp);
+    hp.connect(bodyRes);
+    bodyRes.connect(bridgeRes);
+    bridgeRes.connect(bowLP);
+    bowLP.connect(env);
+    env.connect(this.master);
+    env.connect(this.reverbSend);
+
+    const stopAt = now + dur + rel + 0.05;
+    oscA.start(now); oscB.start(now); oscSub.start(now); vibOsc.start(now);
+    oscA.stop(stopAt); oscB.stop(stopAt); oscSub.stop(stopAt); vibOsc.stop(stopAt);
   },
-  pad(freqs, dur = 2.4, vol = 0.022) {
+  // Warm bowed cello + chamber strings bed (smooth, no percussive chimes)
+  strings(freqs, dur = 2.4, vol = 0.022) {
     if (!freqs || !freqs.length) return;
     this.ensure();
     const now = this.ctx.currentTime;
     const filter = this.ctx.createBiquadFilter();
     filter.type = 'lowpass';
-    filter.frequency.setValueAtTime(760, now);
-    filter.frequency.linearRampToValueAtTime(1180, now + dur * 0.45);
-    filter.frequency.linearRampToValueAtTime(620, now + dur);
+    filter.frequency.setValueAtTime(620, now);
+    filter.frequency.linearRampToValueAtTime(1020, now + dur * 0.45);
+    filter.frequency.linearRampToValueAtTime(560, now + dur + 0.35);
+
+    const celloWarmth = this.ctx.createBiquadFilter();
+    celloWarmth.type = 'peaking';
+    celloWarmth.frequency.value = 240;
+    celloWarmth.Q.value = 1.2;
+    celloWarmth.gain.value = 4.5;
+
     const gain = this.ctx.createGain();
     gain.gain.setValueAtTime(0.0001, now);
-    gain.gain.linearRampToValueAtTime(vol, now + Math.min(0.55, dur * 0.35));
-    gain.gain.setValueAtTime(vol * 0.9, now + dur * 0.65);
-    gain.gain.exponentialRampToValueAtTime(0.0001, now + dur + 0.35);
+    gain.gain.linearRampToValueAtTime(vol, now + Math.min(0.45, dur * 0.32));
+    gain.gain.setValueAtTime(vol * 0.88, now + dur * 0.72);
+    gain.gain.exponentialRampToValueAtTime(0.0001, now + dur + 0.42);
+
+    celloWarmth.connect(filter);
     filter.connect(gain);
     gain.connect(this.master);
     gain.connect(this.reverbSend);
+
     freqs.forEach((f, idx) => {
-      [-5, 5].forEach((det) => {
+      [-5.5, 5.5].forEach((det) => {
         const osc = this.ctx.createOscillator();
-        osc.type = idx === 0 ? 'sine' : 'triangle';
+        osc.type = idx === 0 ? 'sawtooth' : 'triangle';
         osc.frequency.setValueAtTime(f, now);
         osc.detune.setValueAtTime(det, now);
-        osc.connect(filter);
+        const voiceGain = this.ctx.createGain();
+        voiceGain.gain.value = idx === 0 ? 0.55 : 0.42;
+        osc.connect(voiceGain);
+        voiceGain.connect(celloWarmth);
         osc.start(now);
-        osc.stop(now + dur + 0.4);
+        osc.stop(now + dur + 0.48);
       });
     });
   },
-  harp(freqs, spread = 0.085, vol = 0.032) {
-    if (!freqs || !freqs.length) return;
-    freqs.forEach((f, i) => this.note(f, 1.35, vol * (1 - i * 0.08), 'sine', i * spread));
+  // Click-only interactive SFX helpers (never triggered automatically)
+  note(freq, dur = 0.55, vol = 0.08, type = 'sine', delay = 0) {
+    if (!freq) return;
+    this.ensure();
+    const now = this.ctx.currentTime + delay;
+    const osc = this.ctx.createOscillator();
+    const filter = this.ctx.createBiquadFilter();
+    const gain = this.ctx.createGain();
+    osc.type = type;
+    osc.frequency.setValueAtTime(freq, now);
+    filter.type = 'lowpass';
+    filter.frequency.setValueAtTime(Math.min(3000, freq * 4.5), now);
+    gain.gain.setValueAtTime(0.0001, now);
+    gain.gain.exponentialRampToValueAtTime(vol, now + 0.02);
+    gain.gain.exponentialRampToValueAtTime(0.0001, now + dur);
+    osc.connect(filter);
+    filter.connect(gain);
+    gain.connect(this.master);
+    gain.connect(this.reverbSend);
+    osc.start(now);
+    osc.stop(now + dur + 0.04);
   },
   chime() {
-    [523.25, 659.25, 783.99, 1046.5, 1318.5].forEach((f, i) => this.note(f, 0.75, 0.055, 'sine', i * 0.06));
+    [523.25, 659.25, 783.99, 1046.5, 1318.5].forEach((f, i) => this.note(f, 0.7, 0.05, 'sine', i * 0.055));
   },
   whistle() {
-    this.note(587.33, 0.24, 0.065, 'triangle', 0);
-    this.note(739.99, 0.24, 0.045, 'triangle', 0);
-    this.note(587.33, 0.42, 0.065, 'triangle', 0.26);
-    this.note(739.99, 0.42, 0.045, 'triangle', 0.26);
+    this.note(587.33, 0.24, 0.06, 'triangle', 0);
+    this.note(739.99, 0.24, 0.042, 'triangle', 0);
+    this.note(587.33, 0.42, 0.06, 'triangle', 0.26);
+    this.note(739.99, 0.42, 0.042, 'triangle', 0.26);
   },
   boing() {
     this.ensure();
@@ -202,76 +295,94 @@ const audio = {
     osc.type = 'sine';
     osc.frequency.setValueAtTime(240, now);
     osc.frequency.exponentialRampToValueAtTime(620, now + 0.18);
-    g.gain.setValueAtTime(0.085, now);
+    g.gain.setValueAtTime(0.08, now);
     g.gain.exponentialRampToValueAtTime(0.0001, now + 0.26);
     osc.connect(g); g.connect(this.master);
     osc.start(now); osc.stop(now + 0.28);
   },
   whoosh() {
-    [349.23, 440.0, 523.25, 659.25].forEach((f, i) => this.note(f, 0.55, 0.036, 'sine', i * 0.055));
+    [349.23, 440.0, 523.25, 659.25].forEach((f, i) => this.note(f, 0.5, 0.032, 'sine', i * 0.05));
   },
-  // Romantic 3/4 Winter Nocturne ("Silent Night" in F Major with lush 7th/9th voicings)
-  // Each entry: [melodyHz, beats, optionalPadChordHz, optionalHarpArpHz]
+  // Romantic Solo Violin & Chamber Strings: "Have Yourself a Merry Little Christmas" in F Major
+  // Each entry: [violinHz (0 = breath rest), beats, optionalCelloStringsChordHz]
   melody: [
-    // Phrase 1: "Silent night, holy night"
-    [523.25, 1.5, [174.61, 261.63, 329.63, 392.0], [261.63, 349.23, 440.0, 523.25]],
-    [587.33, 0.5],
-    [523.25, 1.0],
-    [440.00, 3.0, [174.61, 220.0, 329.63, 392.0], [220.0, 329.63, 392.0, 523.25]],
+    // Phrase A1: "Have yourself a merry little Christmas"
+    [261.63, 1.0, [87.31, 174.61, 220.0, 329.63]],   // C4 (Fmaj7)
+    [349.23, 1.0],                                   // F4
+    [440.00, 1.0],                                   // A4
+    [523.25, 1.0, [146.83, 220.0, 261.63, 349.23]],  // C5 (Dm7)
+    [466.16, 0.5],                                   // Bb4
+    [440.00, 0.5],                                   // A4
+    [392.00, 1.0, [98.00, 196.0, 233.08, 349.23]],   // G4 (Gm7)
+    [349.23, 1.0],                                   // F4
+    [329.63, 1.0, [130.81, 233.08, 293.66, 329.63]], // E4 (C9)
+    [349.23, 2.5, [87.31, 174.61, 220.0, 329.63]],   // F4 (Fmaj7)
+    [0, 0.5],
 
-    [523.25, 1.5, [174.61, 261.63, 329.63, 440.0], [261.63, 349.23, 440.0, 659.25]],
-    [587.33, 0.5],
-    [523.25, 1.0],
-    [440.00, 3.0, [146.83, 220.0, 261.63, 329.63], [220.0, 261.63, 329.63, 440.0]],
+    // Phrase A2: "Let your heart be light"
+    [261.63, 1.0, [87.31, 174.61, 220.0, 329.63]],   // C4 (Fmaj7)
+    [349.23, 1.0],                                   // F4
+    [440.00, 1.0, [146.83, 220.0, 261.63, 349.23]],  // A4 (Dm7)
+    [523.25, 1.5, [98.00, 196.0, 233.08, 349.23]],   // C5 (Gm7)
+    [466.16, 2.5, [130.81, 233.08, 293.66, 392.0]],  // Bb4 (C9sus4)
+    [0, 1.0],
 
-    // Phrase 2: "All is calm, all is bright"
-    [783.99, 2.0, [196.0, 293.66, 349.23, 440.0], [293.66, 349.23, 440.0, 587.33]],
-    [783.99, 1.0],
-    [659.25, 3.0, [130.81, 246.94, 293.66, 392.0], [261.63, 329.63, 466.16, 587.33]],
+    // Phrase A3: "From now on, our troubles will be out of sight"
+    [349.23, 1.0, [110.0, 196.0, 261.63, 329.63]],   // F4 (Am7)
+    [440.00, 1.0],                                   // A4
+    [523.25, 1.5, [146.83, 220.0, 293.66, 369.99]],  // C5 (D7)
+    [587.33, 0.5],                                   // D5
+    [523.25, 1.0, [98.00, 196.0, 233.08, 349.23]],   // C5 (Gm7)
+    [466.16, 0.5],                                   // Bb4
+    [440.00, 0.5],                                   // A4
+    [392.00, 1.0, [130.81, 233.08, 293.66, 329.63]], // G4 (C9)
+    [349.23, 1.0],                                   // F4
+    [329.63, 1.0, [130.81, 196.0, 233.08, 329.63]],  // E4 (C7)
+    [349.23, 3.0, [87.31, 174.61, 220.0, 329.63]],   // F4 (Fmaj7)
+    [0, 1.0],
 
-    [698.46, 2.0, [174.61, 261.63, 329.63, 440.0], [261.63, 349.23, 440.0, 523.25]],
-    [698.46, 1.0],
-    [523.25, 3.0, [174.61, 220.0, 261.63, 329.63], [220.0, 261.63, 349.23, 440.0]],
+    // Phrase B (Soaring romantic bridge): "Here we are as in olden days, happy golden days of yore"
+    [587.33, 1.5, [116.54, 233.08, 293.66, 440.0]],  // D5 (BbMaj7)
+    [523.25, 0.5],                                   // C5
+    [466.16, 1.0],                                   // Bb4
+    [440.00, 1.0, [110.0, 196.0, 261.63, 329.63]],   // A4 (Am7)
+    [466.16, 1.0],                                   // Bb4
+    [523.25, 1.0, [146.83, 220.0, 261.63, 349.23]],  // C5 (Dm7)
+    [440.00, 2.0, [98.00, 196.0, 233.08, 349.23]],   // A4 (Gm7)
+    [523.25, 1.5, [130.81, 233.08, 293.66, 392.0]],  // C5 (C9)
+    [466.16, 0.5],                                   // Bb4
+    [440.00, 1.0],                                   // A4
+    [392.00, 1.0, [110.0, 196.0, 261.63, 329.63]],   // G4 (Am7)
+    [440.00, 1.0],                                   // A4
+    [466.16, 1.0, [146.83, 220.0, 293.66, 369.99]],  // Bb4 (D7)
+    [392.00, 2.0, [98.00, 196.0, 233.08, 349.23]],   // G4 (Gm7)
+    [0, 0.5],
 
-    // Phrase 3: "Round yon virgin, mother and child"
-    [587.33, 2.0, [233.08, 293.66, 349.23, 440.0], [233.08, 349.23, 440.0, 523.25]],
-    [587.33, 1.0],
-    [698.46, 1.5, [233.08, 293.66, 349.23, 440.0], [293.66, 349.23, 440.0, 587.33]],
-    [659.25, 0.5],
-    [587.33, 1.0],
-    [523.25, 1.5, [174.61, 261.63, 329.63, 440.0], [261.63, 329.63, 440.0, 523.25]],
-    [587.33, 0.5],
-    [523.25, 1.0],
-    [440.00, 3.0, [146.83, 220.0, 261.63, 329.63], [220.0, 261.63, 329.63, 440.0]],
+    // Phrase B2: "Faithful friends who are dear to us, gather near to us once more"
+    [587.33, 1.5, [116.54, 233.08, 293.66, 440.0]],  // D5 (BbMaj7)
+    [659.25, 0.5],                                   // E5
+    [698.46, 1.5, [110.0, 220.0, 261.63, 392.0]],    // F5 (Am7)
+    [659.25, 0.5],                                   // E5
+    [587.33, 1.0, [146.83, 220.0, 261.63, 349.23]],  // D5 (Dm7)
+    [523.25, 2.0, [98.00, 196.0, 233.08, 349.23]],   // C5 (Gm7)
+    [466.16, 1.0, [130.81, 233.08, 293.66, 392.0]],  // Bb4 (C9)
+    [440.00, 1.0],                                   // A4
+    [392.00, 2.5, [130.81, 196.0, 233.08, 329.63]],  // G4 (C7)
+    [0, 1.0],
 
-    // Phrase 4: "Holy infant so tender and mild"
-    [587.33, 2.0, [233.08, 293.66, 349.23, 440.0], [233.08, 349.23, 440.0, 523.25]],
-    [587.33, 1.0],
-    [698.46, 1.5, [196.0, 293.66, 349.23, 466.16], [293.66, 349.23, 466.16, 587.33]],
-    [659.25, 0.5],
-    [587.33, 1.0],
-    [523.25, 1.5, [174.61, 261.63, 329.63, 440.0], [261.63, 349.23, 440.0, 659.25]],
-    [587.33, 0.5],
-    [523.25, 1.0],
-    [440.00, 3.0, [174.61, 220.0, 329.63, 392.0], [220.0, 329.63, 392.0, 523.25]],
-
-    // Phrase 5: "Sleep in heavenly peace"
-    [783.99, 2.0, [130.81, 233.08, 293.66, 329.63], [261.63, 329.63, 466.16, 587.33]],
-    [783.99, 1.0],
-    [932.33, 1.5, [130.81, 233.08, 329.63, 392.0], [329.63, 392.0, 466.16, 659.25]],
-    [783.99, 0.5],
-    [659.25, 1.0],
-    [698.46, 3.0, [174.61, 261.63, 329.63, 440.0], [261.63, 349.23, 440.0, 659.25]],
-    [880.00, 3.0, [146.83, 220.0, 329.63, 440.0], [293.66, 349.23, 440.0, 698.46]],
-
-    // Phrase 6: "Sleep in heavenly peace" (gentle resolving cadence)
-    [698.46, 1.0, [174.61, 261.63, 349.23, 440.0], [261.63, 349.23, 440.0, 523.25]],
-    [523.25, 1.0],
-    [440.00, 1.0],
-    [523.25, 1.5, [130.81, 233.08, 293.66, 392.0], [233.08, 293.66, 392.0, 466.16]],
-    [466.16, 0.5],
-    [392.00, 1.0],
-    [349.23, 4.5, [174.61, 261.63, 329.63, 392.0, 440.0], [174.61, 261.63, 329.63, 440.0, 523.25, 659.25]]
+    // Phrase A4 (Warm tender resolution): "So have yourself a merry little Christmas now"
+    [261.63, 1.0, [87.31, 174.61, 220.0, 329.63]],   // C4 (Fmaj7)
+    [349.23, 1.0],                                   // F4
+    [440.00, 1.0],                                   // A4
+    [523.25, 1.5, [146.83, 220.0, 261.63, 349.23]],  // C5 (Dm7)
+    [466.16, 0.5],                                   // Bb4
+    [440.00, 1.0, [98.00, 196.0, 233.08, 349.23]],   // A4 (Gm7)
+    [392.00, 1.0],                                   // G4
+    [349.23, 1.0, [130.81, 233.08, 293.66, 392.0]],  // F4 (C9sus4)
+    [440.00, 1.5, [130.81, 196.0, 233.08, 329.63]],  // A4 (C7)
+    [392.00, 1.0],                                   // G4
+    [349.23, 4.0, [87.31, 174.61, 220.0, 329.63, 392.0]], // F4 (Fmaj9)
+    [0, 1.5]
   ],
   toggleMusic(forceOn) {
     state.musicOn = typeof forceOn === 'boolean' ? forceOn : !state.musicOn;
@@ -281,21 +392,26 @@ const audio = {
       this.playNext();
     } else {
       clearTimeout(this.timer);
+      this.lastViolinFreq = null;
     }
   },
   playNext() {
     if (!state.musicOn) return;
-    const [freq, beats, padChord, harpArp] = this.melody[this.step % this.melody.length];
-    const beatMs = 580;
-    const durSec = Math.max(0.55, beats * (beatMs / 1000) * 1.18);
-    // Warm celesta / felt-piano lead + delicate octave shimmer
-    this.note(freq, durSec, 0.058, 'sine', 0);
-    if (beats >= 1.5) this.note(freq * 2, durSec * 0.72, 0.011, 'sine', 0.02);
-    if (padChord) this.pad(padChord, Math.max(1.9, beats * (beatMs / 1000) * 1.15), 0.019);
-    if (harpArp) this.harp(harpArp, 0.09, 0.024);
+    const [freq, beats, stringChord] = this.melody[this.step % this.melody.length];
+    const beatMs = 540;
+    const durSec = Math.max(0.32, beats * (beatMs / 1000) * 1.04);
+    if (freq > 0) {
+      const vol = freq >= 580 ? 0.088 : 0.098;
+      this.violin(freq, durSec, vol, this.lastViolinFreq);
+      this.lastViolinFreq = freq;
+    } else {
+      this.lastViolinFreq = null;
+    }
+    if (stringChord) {
+      this.strings(stringChord, Math.max(2.1, beats * (beatMs / 1000) * 1.35), 0.022);
+    }
     this.step++;
-    // Subtle rubato breathing on held resolutions
-    const rubato = beats >= 3 ? 1.06 : 1.0;
+    const rubato = beats >= 2.5 ? 1.06 : 1.0;
     this.timer = setTimeout(() => this.playNext(), beats * beatMs * rubato);
   }
 };
@@ -2060,7 +2176,6 @@ function goCamera(key) {
 function toggleCard(forceOpen) {
   state.cardOpen = typeof forceOpen === 'boolean' ? forceOpen : !state.cardOpen;
   state.targetOpen = state.cardOpen ? 1 : 0;
-  audio.whoosh();
   if (state.cardOpen && !state.musicOn) audio.toggleMusic(true);
   if (!state.cardOpen) goCamera('cover');
   else goCamera('diorama');
