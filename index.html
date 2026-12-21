@@ -79,7 +79,7 @@ const state = {
 
 function showToast() {}
 
-// ---------- Web Audio Procedural Solo Violin & Chamber Strings + SFX ----------
+// ---------- Web Audio Procedural Warm Felt Piano & Soft Strings + SFX ----------
 const audio = {
   ctx: null,
   timer: null,
@@ -93,39 +93,39 @@ const audio = {
       const AC = window.AudioContext || window.webkitAudioContext;
       this.ctx = new AC();
       const master = this.ctx.createGain();
-      master.gain.value = 0.85;
+      master.gain.value = 0.9;
       const comp = this.ctx.createDynamicsCompressor();
       comp.threshold.value = -16;
-      comp.ratio.value = 3;
+      comp.ratio.value = 2.6;
       master.connect(comp);
       comp.connect(this.ctx.destination);
       this.master = master;
 
-      // Warm wooden chamber hall stereo reverb
+      // Cozy wooden room stereo convolution reverb
       const sr = this.ctx.sampleRate;
-      const len = Math.floor(sr * 1.9);
+      const len = Math.floor(sr * 2.2);
       const ir = this.ctx.createBuffer(2, len, sr);
       for (let ch = 0; ch < 2; ch++) {
         const d = ir.getChannelData(ch);
         let lp = 0;
         for (let i = 0; i < len; i++) {
           const t = i / len;
-          const env = Math.pow(1 - t, 2.7);
+          const env = Math.pow(1 - t, 2.8);
           const n = (Math.random() * 2 - 1) * env;
-          lp = lp * 0.72 + n * 0.28;
-          d[i] = lp * 0.48;
+          lp = lp * 0.78 + n * 0.22;
+          d[i] = lp * 0.46;
         }
       }
       const conv = this.ctx.createConvolver();
       conv.buffer = ir;
       const revGain = this.ctx.createGain();
-      revGain.gain.value = 0.42;
+      revGain.gain.value = 0.44;
       conv.connect(revGain);
       revGain.connect(master);
       this.reverb = conv;
 
-      // Subtle bow-hair rosin noise buffer
-      const nLen = Math.floor(sr * 0.35);
+      // Soft felt hammer transient noise buffer
+      const nLen = Math.floor(sr * 0.08);
       const nb = this.ctx.createBuffer(1, nLen, sr);
       const nd = nb.getChannelData(0);
       for (let i = 0; i < nLen; i++) nd[i] = Math.random() * 2 - 1;
@@ -156,116 +156,94 @@ const audio = {
     osc.start(now); osc2.start(now);
     osc.stop(now + dur + 0.02); osc2.stop(now + dur + 0.02);
   },
-  // Expressive acoustic solo violin with body formants, bow rosin bite & delayed vibrato
-  violinNote(freq, dur = 0.5, vol = 0.105, vibratoDepth = 1) {
+  // Intimate Studio-Ghibli-style Warm Felt Grand Piano note with sustain-pedal tail
+  pianoNote(freq, sustain = 2.2, vel = 0.12, delay = 0) {
     if (!freq) return;
     this.ensure();
-    const now = this.ctx.currentTime;
-    const atk = Math.min(0.095, dur * 0.24);
-    const rel = Math.min(0.24, Math.max(0.14, dur * 0.32));
-    const end = now + dur + rel;
+    const now = this.ctx.currentTime + delay;
+    const end = now + sustain;
 
-    // Bowed string oscillators (detuned pair + warm fundamental)
-    const o1 = this.ctx.createOscillator();
-    const o2 = this.ctx.createOscillator();
-    const o3 = this.ctx.createOscillator();
-    o1.type = 'sawtooth'; o1.frequency.setValueAtTime(freq, now); o1.detune.value = -2.4;
-    o2.type = 'sawtooth'; o2.frequency.setValueAtTime(freq, now); o2.detune.value = 2.6;
-    o3.type = 'triangle'; o3.frequency.setValueAtTime(freq, now);
+    const bus = this.ctx.createGain();
+    // Wooden soundboard warmth + natural high-partial damping as string decays
+    const board = this.ctx.createBiquadFilter();
+    board.type = 'peaking'; board.frequency.value = 250; board.Q.value = 1.4; board.gain.value = 2.6;
+    const lp = this.ctx.createBiquadFilter();
+    lp.type = 'lowpass'; lp.Q.value = 0.65;
+    lp.frequency.setValueAtTime(Math.min(3400, freq * 6.5), now);
+    lp.frequency.exponentialRampToValueAtTime(Math.max(720, freq * 2.1), end);
 
-    // Delayed natural violinist vibrato (5.6 Hz, blooms after bow settles)
-    const lfo = this.ctx.createOscillator();
-    const lfoGain = this.ctx.createGain();
-    lfo.type = 'sine';
-    lfo.frequency.setValueAtTime(5.6, now);
-    const maxVib = freq * 0.0085 * vibratoDepth;
-    lfoGain.gain.setValueAtTime(0.0001, now);
-    lfoGain.gain.setValueAtTime(0.0001, now + Math.min(0.08, dur * 0.25));
-    lfoGain.gain.linearRampToValueAtTime(maxVib, now + Math.min(0.26, dur * 0.72));
-    lfo.connect(lfoGain);
-    lfoGain.connect(o1.frequency);
-    lfoGain.connect(o2.frequency);
-    lfoGain.connect(o3.frequency);
+    bus.connect(board);
+    board.connect(lp);
+    lp.connect(this.master);
+    if (this.reverb) lp.connect(this.reverb);
 
-    const mix = this.ctx.createGain();
-    const g1 = this.ctx.createGain(); g1.gain.value = 0.42;
-    const g2 = this.ctx.createGain(); g2.gain.value = 0.40;
-    const g3 = this.ctx.createGain(); g3.gain.value = 0.34;
-    o1.connect(g1); g1.connect(mix);
-    o2.connect(g2); g2.connect(mix);
-    o3.connect(g3); g3.connect(mix);
+    // Multi-partial acoustic piano strings (dual detuned fundamentals + decaying overtones)
+    const partials = [
+      { mult: 1.0, type: 'sine',     det: -1.3, amp: 0.62, dec: sustain },
+      { mult: 1.0, type: 'triangle', det:  1.4, amp: 0.36, dec: sustain * 0.92 },
+      { mult: 2.0, type: 'sine',     det:  0.6, amp: 0.24, dec: sustain * 0.56 },
+      { mult: 3.0, type: 'sine',     det: -0.9, amp: 0.09, dec: sustain * 0.34 },
+      { mult: 4.0, type: 'sine',     det:  1.1, amp: 0.032, dec: sustain * 0.18 }
+    ];
+    for (const p of partials) {
+      const osc = this.ctx.createOscillator();
+      const g = this.ctx.createGain();
+      osc.type = p.type;
+      osc.frequency.setValueAtTime(freq * p.mult, now);
+      osc.detune.value = p.det;
+      const peak = vel * p.amp;
+      g.gain.setValueAtTime(0.0001, now);
+      g.gain.linearRampToValueAtTime(peak, now + 0.011);
+      g.gain.exponentialRampToValueAtTime(Math.max(0.0001, peak * 0.42), now + Math.min(0.28, p.dec * 0.25));
+      g.gain.exponentialRampToValueAtTime(0.0001, now + p.dec);
+      osc.connect(g);
+      g.connect(bus);
+      osc.start(now);
+      osc.stop(now + p.dec + 0.04);
+      this.activeNodes.push(osc);
+    }
 
-    // Subtle bow-hair rosin attack transient
+    // Whisper-soft felt hammer thump for close-miked acoustic realism
     if (this.noiseBuf) {
       const ns = this.ctx.createBufferSource();
       ns.buffer = this.noiseBuf;
-      const bp = this.ctx.createBiquadFilter();
-      bp.type = 'bandpass'; bp.frequency.value = 3100; bp.Q.value = 1.8;
-      const ng = this.ctx.createGain();
-      ng.gain.setValueAtTime(0.0001, now);
-      ng.gain.linearRampToValueAtTime(vol * 0.14, now + 0.025);
-      ng.gain.exponentialRampToValueAtTime(0.0001, now + Math.min(0.14, dur * 0.5));
-      ns.connect(bp); bp.connect(ng); ng.connect(mix);
-      ns.start(now); ns.stop(now + 0.2);
+      const hlp = this.ctx.createBiquadFilter();
+      hlp.type = 'lowpass'; hlp.frequency.value = 390;
+      const hg = this.ctx.createGain();
+      hg.gain.setValueAtTime(0.0001, now);
+      hg.gain.linearRampToValueAtTime(vel * 0.14, now + 0.004);
+      hg.gain.exponentialRampToValueAtTime(0.0001, now + 0.032);
+      ns.connect(hlp); hlp.connect(hg); hg.connect(this.master);
+      ns.start(now); ns.stop(now + 0.045);
     }
 
-    // Violin wooden body resonance formants (A0 air + B1 spruce top + bridge brilliance)
-    const body1 = this.ctx.createBiquadFilter();
-    body1.type = 'peaking'; body1.frequency.value = 285; body1.Q.value = 2.4; body1.gain.value = 3.8;
-    const body2 = this.ctx.createBiquadFilter();
-    body2.type = 'peaking'; body2.frequency.value = 520; body2.Q.value = 2.6; body2.gain.value = 4.6;
-    const bridge = this.ctx.createBiquadFilter();
-    bridge.type = 'peaking'; bridge.frequency.value = 2350; bridge.Q.value = 1.9; bridge.gain.value = 2.6;
-
-    // Expressive bow-pressure lowpass filter (blooms gently during sustain)
-    const lp = this.ctx.createBiquadFilter();
-    lp.type = 'lowpass';
-    lp.Q.value = 0.85;
-    lp.frequency.setValueAtTime(1400, now);
-    lp.frequency.exponentialRampToValueAtTime(3000, now + atk * 1.35);
-    lp.frequency.exponentialRampToValueAtTime(1650, end);
-
-    // Smooth bowed amplitude contour
-    const env = this.ctx.createGain();
-    env.gain.setValueAtTime(0.0001, now);
-    env.gain.linearRampToValueAtTime(vol, now + atk);
-    env.gain.linearRampToValueAtTime(vol * 0.86, now + dur);
-    env.gain.exponentialRampToValueAtTime(0.0001, end);
-
-    mix.connect(body1); body1.connect(body2); body2.connect(bridge); bridge.connect(lp); lp.connect(env);
-    env.connect(this.master);
-    if (this.reverb) env.connect(this.reverb);
-
-    o1.start(now); o2.start(now); o3.start(now); lfo.start(now);
-    o1.stop(end + 0.03); o2.stop(end + 0.03); o3.stop(end + 0.03); lfo.stop(end + 0.03);
-    this.activeNodes.push(o1, o2, o3, lfo);
-    if (this.activeNodes.length > 48) this.activeNodes.splice(0, 16);
+    if (this.activeNodes.length > 96) this.activeNodes.splice(0, 32);
   },
-  // Warm bowed cello / viola accompaniment chord
-  stringPad(freqs, dur = 1.2, vol = 0.028) {
+  // Whisper-soft warm string cushion underneath the felt piano
+  stringCushion(freqs, dur = 1.4, vol = 0.016) {
     if (!freqs || !freqs.length) return;
     this.ensure();
     const now = this.ctx.currentTime;
-    const atk = Math.min(0.18, dur * 0.28);
-    const end = now + dur + 0.32;
+    const atk = Math.min(0.32, dur * 0.35);
+    const end = now + dur + 0.55;
     const perVol = vol / Math.sqrt(freqs.length);
     for (const f of freqs) {
       const o1 = this.ctx.createOscillator();
       const o2 = this.ctx.createOscillator();
-      o1.type = 'sawtooth'; o1.frequency.setValueAtTime(f, now); o1.detune.value = -3.2;
-      o2.type = 'triangle'; o2.frequency.setValueAtTime(f, now); o2.detune.value = 3.2;
+      o1.type = 'sawtooth'; o1.frequency.setValueAtTime(f, now); o1.detune.value = -3.8;
+      o2.type = 'triangle'; o2.frequency.setValueAtTime(f, now); o2.detune.value = 3.8;
       const lp = this.ctx.createBiquadFilter();
-      lp.type = 'lowpass'; lp.frequency.value = 920; lp.Q.value = 0.7;
+      lp.type = 'lowpass'; lp.frequency.value = 680; lp.Q.value = 0.6;
       const g = this.ctx.createGain();
       g.gain.setValueAtTime(0.0001, now);
       g.gain.linearRampToValueAtTime(perVol, now + atk);
-      g.gain.linearRampToValueAtTime(perVol * 0.82, now + dur);
+      g.gain.linearRampToValueAtTime(perVol * 0.8, now + dur);
       g.gain.exponentialRampToValueAtTime(0.0001, end);
       o1.connect(lp); o2.connect(lp); lp.connect(g);
       g.connect(this.master);
       if (this.reverb) g.connect(this.reverb);
       o1.start(now); o2.start(now);
-      o1.stop(end + 0.04); o2.stop(end + 0.04);
+      o1.stop(end + 0.05); o2.stop(end + 0.05);
       this.activeNodes.push(o1, o2);
     }
   },
@@ -295,25 +273,25 @@ const audio = {
     this.note(392, 0.25, 0.04, 'sine', 0);
     this.note(523.25, 0.35, 0.05, 'sine', 0.08);
   },
-  // "We Wish You a Merry Christmas" — Solo Violin + Chamber Strings
+  // "We Wish You a Merry Christmas" — Warm Felt Piano + Whisper-Soft Strings
   melody: [
     [392, 1], [523.25, 1], [523.25, 0.5], [587.33, 0.5], [523.25, 0.5], [493.88, 0.5],
     [440, 1], [440, 1], [440, 1], [587.33, 1], [587.33, 0.5], [659.25, 0.5], [587.33, 0.5], [523.25, 0.5],
     [493.88, 1], [392, 1], [392, 1], [659.25, 1], [659.25, 0.5], [698.46, 0.5], [659.25, 0.5], [587.33, 0.5],
-    [523.25, 1], [440, 1], [392, 0.5], [392, 0.5], [440, 1], [587.33, 1], [493.88, 1], [523.25, 2.2]
+    [523.25, 1], [440, 1], [392, 0.5], [392, 0.5], [440, 1], [587.33, 1], [493.88, 1.08], [523.25, 2.5]
   ],
   chords: {
-    1:  { notes: [130.81, 196.00, 329.63], beats: 3.0 }, // C major
-    6:  { notes: [174.61, 220.00, 261.63], beats: 3.0 }, // F major
-    9:  { notes: [146.83, 220.00, 293.66], beats: 3.0 }, // D open fifth
-    14: { notes: [196.00, 246.94, 293.66], beats: 3.0 }, // G major
-    17: { notes: [164.81, 261.63, 329.63], beats: 3.0 }, // C/E
-    22: { notes: [110.00, 164.81, 261.63], beats: 1.0 }, // A minor
-    23: { notes: [174.61, 261.63, 349.23], beats: 2.0 }, // F major
-    26: { notes: [174.61, 220.00, 261.63], beats: 1.0 }, // F major
-    27: { notes: [146.83, 220.00, 261.63], beats: 1.0 }, // Dm7
-    28: { notes: [196.00, 246.94, 349.23], beats: 1.0 }, // G7
-    29: { notes: [130.81, 196.00, 329.63], beats: 2.2 }  // C major cadence
+    1:  { notes: [130.81, 196.00, 261.63, 329.63], beats: 3.0, pad: true },  // C major
+    6:  { notes: [174.61, 220.00, 261.63, 349.23], beats: 3.0, pad: true },  // F major
+    9:  { notes: [146.83, 220.00, 293.66],         beats: 3.0, pad: false }, // D open fifth
+    14: { notes: [196.00, 246.94, 293.66, 392.00], beats: 3.0, pad: true },  // G major
+    17: { notes: [164.81, 261.63, 329.63],         beats: 3.0, pad: true },  // C/E
+    22: { notes: [110.00, 164.81, 261.63],         beats: 1.0, pad: false }, // A minor
+    23: { notes: [174.61, 261.63, 349.23],         beats: 2.0, pad: true },  // F major
+    26: { notes: [174.61, 220.00, 261.63],         beats: 1.0, pad: false }, // F major
+    27: { notes: [146.83, 220.00, 261.63],         beats: 1.0, pad: false }, // Dm7
+    28: { notes: [196.00, 246.94, 349.23],         beats: 1.1, pad: false }, // G7
+    29: { notes: [130.81, 196.00, 261.63, 329.63, 392.00], beats: 2.5, pad: true } // Lush C major cadence
   },
   toggleMusic(forceOn) {
     state.musicOn = typeof forceOn === 'boolean' ? forceOn : !state.musicOn;
@@ -329,14 +307,22 @@ const audio = {
   },
   playNext() {
     if (!state.musicOn) return;
-    const beatMs = 430;
+    const beatMs = 455;
     const idx = this.step % this.melody.length;
     const [freq, beats] = this.melody[idx];
-    const durSec = (beats * beatMs) / 1000;
-    const vib = beats >= 1.5 ? 1.35 : (beats >= 1 ? 1.0 : 0.45);
-    this.violinNote(freq, durSec * 1.06, beats >= 1 ? 0.105 : 0.088, vib);
+    const sustain = Math.max(1.4, beats * 1.45);
+    const vel = idx === 29 ? 0.13 : (beats >= 1 ? 0.118 : 0.095);
+    this.pianoNote(freq, sustain, vel, 0);
+
+    // Gentle rolled left-hand piano arpeggio + whisper-soft string cushion
     const ch = this.chords[idx];
-    if (ch) this.stringPad(ch.notes, (ch.beats * beatMs) / 1000, 0.036);
+    if (ch) {
+      const roll = idx === 29 ? 0.072 : 0.052;
+      ch.notes.forEach((nf, i) => {
+        this.pianoNote(nf, Math.max(1.8, ch.beats * 0.95), i === 0 ? 0.068 : 0.048, i * roll);
+      });
+      if (ch.pad) this.stringCushion(ch.notes.slice(0, 3), (ch.beats * beatMs) / 1000, 0.017);
+    }
     this.step++;
     this.timer = setTimeout(() => this.playNext(), beats * beatMs);
   }
