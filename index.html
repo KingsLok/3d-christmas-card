@@ -279,9 +279,12 @@ const frontCoverTexObj = makePaperTexture('#6b0f1a', '#e6c36e', (ctx, w, h) => {
   ctx.textAlign = 'center';
   ctx.font = '700 84px "Cormorant Garamond", Georgia, serif';
   ctx.fillText('Merry Christmas', w / 2, h * 0.62);
-  ctx.font = 'italic 36px "Cormorant Garamond", Georgia, serif';
-  ctx.fillStyle = 'rgba(255, 240, 200, 0.9)';
-  ctx.fillText(`For ${cardText.to} · Click to Open`, w / 2, h * 0.74);
+  ctx.font = 'italic 40px "Cormorant Garamond", Georgia, serif';
+  ctx.fillStyle = 'rgba(255, 240, 200, 0.94)';
+  ctx.fillText(`For ${cardText.to}`, w / 2, h * 0.72);
+  ctx.font = 'italic 28px "Cormorant Garamond", Georgia, serif';
+  ctx.fillStyle = 'rgba(255, 240, 200, 0.78)';
+  ctx.fillText('Click to Open', w / 2, h * 0.80);
 });
 
 const insideCoverTexObj = makePaperTexture('#f7f0df', '#cfa34a');
