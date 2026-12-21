@@ -902,6 +902,8 @@ registerInteractive(coverEmblem, 'Card Cover Emblem — Click to Open / Close Ca
 
 // ---------- Pop-Up 3D Diorama Root ----------
 const diorama = new THREE.Group();
+diorama.visible = false;
+diorama.scale.set(1, 0.001, 1);
 cardRoot.add(diorama);
 
 // Sculpted 3D Snow Landscape Mound
@@ -1962,7 +1964,17 @@ const pointer = new THREE.Vector2();
 let downPos = { x: 0, y: 0 };
 let musicUnlocked = false;
 
+function isVisibleInScene(obj) {
+  let cur = obj;
+  while (cur) {
+    if (!cur.visible) return false;
+    cur = cur.parent;
+  }
+  return true;
+}
+
 function findInteractive(obj) {
+  if (!isVisibleInScene(obj)) return null;
   let cur = obj;
   while (cur) {
     if (cur.userData && cur.userData.interactive) return cur.userData.interactive;
