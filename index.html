@@ -56,9 +56,9 @@ function loadCardText() {
 const cardText = loadCardText();
 
 const state = {
-  cardOpen: true,
-  openProgress: 1,
-  targetOpen: 1,
+  cardOpen: false,
+  openProgress: 0,
+  targetOpen: 0,
   lightMode: 0,
   lightModes: ['Classic', 'Rainbow', 'Frost', 'Twinkle'],
   snowLevel: 1,
@@ -183,7 +183,7 @@ scene.background = new THREE.Color(state.themes[0].bg);
 scene.fog = new THREE.FogExp2(state.themes[0].fog, 0.017);
 
 const camera = new THREE.PerspectiveCamera(42, window.innerWidth / window.innerHeight, 0.1, 180);
-camera.position.set(0.4, 8.8, 16.2);
+camera.position.set(0, 12.2, 8.6);
 
 const controls = new OrbitControls(camera, renderer.domElement);
 controls.enableDamping = true;
@@ -191,7 +191,7 @@ controls.dampingFactor = 0.06;
 controls.maxPolarAngle = Math.PI * 0.485;
 controls.minDistance = 4.5;
 controls.maxDistance = 30;
-controls.target.set(0, 1.8, -0.4);
+controls.target.set(0, 0.2, 0);
 
 const composer = new EffectComposer(renderer);
 composer.addPass(new RenderPass(scene, camera));
@@ -898,6 +898,7 @@ coverEmblem.add(coverGem);
 hingePivot.add(coverEmblem);
 
 registerInteractive(cardCover, 'Card Cover — Click to Open / Close Card', () => toggleCard());
+registerInteractive(coverEmblem, 'Card Cover Emblem — Click to Open / Close Card', () => toggleCard());
 
 // ---------- Pop-Up 3D Diorama Root ----------
 const diorama = new THREE.Group();
